@@ -1,6 +1,6 @@
 import L from 'leaflet';
 
-const STYLE = 'https://tiles.openfreemap.org/styles/fiord';
+const STYLE = 'https://tiles.openfreemap.org/styles/positron';
 
 async function localGeography(view, isActive) {
   const [{ feature, mesh }, { default: world }, { default: usa }] = await Promise.all([
@@ -11,11 +11,11 @@ async function localGeography(view, isActive) {
   if (!isActive()) return;
   L.geoJSON(feature(world, world.objects.land), {
     pane: 'local-basemap', interactive: false,
-    style: { color: '#47666f', weight: 1, fillColor: '#233b42', fillOpacity: .75 },
+    style: { color: '#a6bcb1', weight: 1, fillColor: '#e6eee8', fillOpacity: .9 },
   }).addTo(view);
   L.geoJSON(mesh(usa, usa.objects.states, (a, b) => a !== b), {
     pane: 'local-basemap', interactive: false,
-    style: { color: '#58777b', weight: 1, dashArray: '3 4', opacity: .75 },
+    style: { color: '#90aa9d', weight: 1, dashArray: '3 4', opacity: .75 },
   }).addTo(view);
 }
 

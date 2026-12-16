@@ -57,6 +57,7 @@ class PlannerTests(TestCase):
             self.assertEqual(data["mode"], "demo")
             self.assertEqual(len(data["routes"]), 3)
             self.assertTrue(all(len(point["risks"]) == 49 for point in data["corridor"]))
+            self.assertTrue(all(len(point["weather"]) == 49 for point in data["corridor"]))
             for route in data["routes"]:
                 stops = route["checkpoints"]
                 self.assertEqual(stops[0]["mile"], 0)
@@ -104,3 +105,16 @@ class PlannerTests(TestCase):
         self.assertEqual(client.delete(address).status_code, 403)
         self.assertEqual(client.delete(address, **headers).status_code, 204)
         self.assertEqual(client.get(address).status_code, 404)
+
+    def test_risk_guide_uses_cargo_thresholds_and_validates_readings(self):
+        client = Client(enforce_csrf_checks=True)
+        rules = client.get("/api/risk/")
+        token = rules.cookies["csrftoken"].value
+        self.assertEqual(rules.json()["limits"]["wind"], [25, 35, 45, 55])
+        self.assertEqual(rules.json()["loadRules"][0], {"start": 45, "end": 55, "pounds": 30000, "risk": "No Travel"})
+        payload = {"wind": 46, "rain": 0, "snow": 0, "load": 36000}
+        result = client.post("/api/risk/", payload, content_type="application/json", HTTP_X_CSRFTOKEN=token)
+        self.assertEqual(result.json()["risk"], "No Travel")
+        self.assertEqual(result.json()["unloadedWind"], "Severe")
+        invalid = client.post("/api/risk/", payload | {"wind": -1}, content_type="application/json", HTTP_X_CSRFTOKEN=token)
+        self.assertEqual(invalid.status_code, 400)

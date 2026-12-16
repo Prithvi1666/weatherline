@@ -2,19 +2,20 @@ from math import isfinite
 
 LEVELS = ("Low", "Moderate", "High", "Severe", "No Travel")
 UNKNOWN = "Unknown"
+WIND_LIMITS = (25, 35, 45, 55)
+RAIN_LIMITS = (.10, .25, .50, 1)
+SNOW_LIMITS = (.5, 1, 2, 3)
+LOAD_LIMITS = ((3, 30_000, 4), (2, 40_000, 3))
 
 
 def classify(wind, rain, snow, load):
     if wind is not None:
-        wind_risk = sum(wind >= limit for limit in (25, 35, 45, 55))
-        if wind_risk == 3 and load > 30_000:
-            wind_risk = 4
-        if wind_risk == 2 and load > 40_000:
-            wind_risk = 3
+        wind_risk = sum(wind >= limit for limit in WIND_LIMITS)
+        wind_risk = next((raised for level, pounds, raised in LOAD_LIMITS if wind_risk == level and load > pounds), wind_risk)
     else:
         wind_risk = 0
-    rain_risk = sum(rain >= limit for limit in (.10, .25, .50)) + (rain > 1) if rain is not None else 0
-    snow_risk = sum(snow >= limit for limit in (.5, 1, 2)) + (snow > 3) if snow is not None else 0
+    rain_risk = sum(rain >= limit for limit in RAIN_LIMITS[:-1]) + (rain > RAIN_LIMITS[-1]) if rain is not None else 0
+    snow_risk = sum(snow >= limit for limit in SNOW_LIMITS[:-1]) + (snow > SNOW_LIMITS[-1]) if snow is not None else 0
     highest = max(wind_risk, rain_risk, snow_risk)
     if highest == 4 or all(value is not None for value in (wind, rain, snow)):
         return LEVELS[highest]

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Archive, ArrowDownUp, ArrowRight, BookmarkPlus, CalendarDays, CircleAlert, Clock3, Flag, RotateCcw,
-  Layers3, LoaderCircle, MapPin, Navigation, Route, ShieldCheck, Weight,
+  Layers3, LoaderCircle, MapPin, Navigation, Route, ShieldCheck, Waves, Weight,
 } from 'lucide-react';
 import { Mode, Notice, Risk } from './Dispatch.jsx';
 import { RouteMap } from './RouteMap.jsx';
-import { api, duration, formatDate, localDeparture, miles, risks, routeColors } from './model.js';
+import { api, duration, formatDate, localDeparture, miles, outlookLink, risks, routeColors } from './model.js';
 
 const initialForm = () => ({
   origin: 'Denver, CO', destination: 'Grand Junction, CO', departure: localDeparture(),
@@ -268,6 +268,7 @@ export default function PlannerPage() {
       <Mode mode={plan.mode} />
       <span>{plan.id ? `Saved ${formatDate(plan.createdAt)}` : 'Colorado test corridor'}</span>
       {plan.id && <span>Depart {formatDate(plan.departure)}</span>}
+      <a className="quiet-link context-link" href={outlookLink(plan, selected)}><Waves size={16} /> Open weather outlook</a>
     </div>}
     <div className="workspace" aria-busy={busy || saving}>
       <Planner form={form} setForm={setForm} onPlan={planTrip} busy={busy || saving} />

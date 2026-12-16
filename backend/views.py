@@ -16,6 +16,7 @@ from .demo import example
 from .models import Trip
 from .planning import make_plan, sample_routes
 from .providers import ProviderError, forecast, geocode, truck_routes
+from .risk import LEVELS, LOAD_LIMITS, RAIN_LIMITS, SNOW_LIMITS, WIND_LIMITS, classify
 
 INTERVALS = (10, 25, 50)
 DEMO_SALT = "weatherline.demo"
@@ -60,14 +61,45 @@ def validate_options(interval, load):
 
 def read_json(request):
     if request.content_type != "application/json":
-        raise ValueError("Send the trip as JSON.")
+        raise ValueError("Send the request as JSON.")
     try:
         data = json.loads(request.body)
     except (ValueError, UnicodeError) as exc:
-        raise ValueError("Send a valid JSON trip.") from exc
+        raise ValueError("Send valid JSON.") from exc
     if not isinstance(data, dict):
-        raise ValueError("Send a JSON object with trip details.")
+        raise ValueError("Send a JSON object.")
     return data
+
+
+@ensure_csrf_cookie
+@require_http_methods(["GET", "POST"])
+def risk_guide(request):
+    if request.method == "GET":
+        return JsonResponse({
+            "levels": LEVELS,
+            "limits": {"wind": WIND_LIMITS, "rain": RAIN_LIMITS, "snow": SNOW_LIMITS},
+            "loadRules": [
+                {"start": WIND_LIMITS[level - 1], "end": WIND_LIMITS[level],
+                 "pounds": pounds, "risk": LEVELS[raised]}
+                for level, pounds, raised in LOAD_LIMITS
+            ],
+        })
+    try:
+        data = read_json(request)
+        values = [data.get(key) for key in ("wind", "rain", "snow", "load")]
+        if any(type(value) not in (int, float) or not 0 <= value <= limit
+               for value, limit in zip(values, (400, 100, 100, 200_000), strict=True)):
+            raise ValueError("Enter valid, nonnegative weather readings and cargo weight.")
+    except ValueError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    wind, rain, snow, load = values
+    return JsonResponse({
+        "risk": classify(wind, rain, snow, load),
+        "windOnly": classify(wind, 0, 0, load),
+        "unloadedWind": classify(wind, 0, 0, 0),
+        "rainOnly": classify(0, rain, 0, 0),
+        "snowOnly": classify(0, 0, snow, 0),
+    })
 
 
 def parse_trip(request, now):

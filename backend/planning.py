@@ -26,7 +26,12 @@ def make_plan(origin, destination, departure, load, interval, routes, samples, w
             conditions = read_weather(series, forecast_hour(eta.timestamp()), load)
             checkpoints.append({"mile": mile, "point": key, "eta": eta.isoformat(), **conditions})
             if key not in corridor:
-                corridor[key] = [read_weather(series, base + hour * HOUR, load)["risk"] for hour in range(49)]
+                hourly = [read_weather(series, base + hour * HOUR, load) for hour in range(49)]
+                corridor[key] = {
+                    "point": key,
+                    "risks": [conditions["risk"] for conditions in hourly],
+                    "weather": [[conditions[key] for key in ("wind", "rain", "snow")] for conditions in hourly],
+                }
         results.append({
             "id": index + 1,
             "label": route.label,
@@ -47,5 +52,5 @@ def make_plan(origin, destination, departure, load, interval, routes, samples, w
         "forecastStart": base * 1000,
         "routes": results,
         "recommended": recommend(results),
-        "corridor": [{"point": key, "risks": risks} for key, risks in corridor.items()],
+        "corridor": list(corridor.values()),
     }

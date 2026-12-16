@@ -1,35 +1,35 @@
 # Weatherline walkthrough
 
-Record at a comfortable pace and keep the browser wide enough to show the route map and trip inputs together. Start on Overview with an empty archive. Use the built-in Colorado example so the weather stays repeatable, then submit a live trip to show the provider integration.
+Use the Colorado example for a repeatable walkthrough. Leave live routing until the end so a provider outage does not interrupt the main demonstration. The example weather is simulated.
 
 ## Overview
 
-Weatherline is a full-stack truck routing project. It helps a driver compare the forecast along different corridors before committing to a trip. The Overview is the starting point. It explains what drives a recommendation and, once a trip has been saved, brings the latest plan back into view. The main navigation connects three pages that each handle a different part of the workflow.
+Weatherline tracks road weather for truck trips. The project has five pages. Overview introduces the workflow, Planner compares alternative routes, Weather Outlook shows how conditions change by hour, Trip Archive preserves finished plans, and the Risk Guide explains the scoring. I can open the planner from the home page or jump straight to the sample corridor forecast.
 
 ## Plan a trip
 
-I am opening the Route Planner on the built-in Colorado example. The example uses simulated weather, so a reviewer can reproduce the workflow without waiting for live providers. The input panel takes an origin, a destination, a departure time in your timezone, and cargo weight in pounds. Checkpoint spacing can be set to ten, twenty-five, or fifty miles. The distances follow the road geometry and include the endpoints.
+In the route planner, I can enter the origin, destination, departure in my local time, and cargo weight. The app supports ten, twenty-five, or fifty mile checkpoint spacing. The Colorado example gives me three routes for the same trip. I can see the paths on the map, move the forecast slider, or select a checkpoint to inspect its weather and estimated arrival.
 
-## Compare the routes
+## Explain the recommendation
 
-The comparison separates drive time from exposure to bad weather. Each option shows its distance, travel time, arrival, peak risk, and the miles in each risk category. The recommendation is ranked by the fewest Severe miles, then High miles, then the lowest average risk and the shortest drive time. That is why the green route can be recommended even when another corridor would get the truck there sooner.
+This comparison shows travel time and distance, along with peak risk and the miles in each risk category. Weatherline ranks by Severe miles, then High miles, then average risk and drive time. A longer option can be recommended when it avoids higher risk. The checkpoint table shows exactly which estimated arrival and weather readings fed the comparison.
 
-## Inspect a checkpoint
+## Track weather over time
 
-Here is the checkpoint table for the selected route. Each row contains the estimated arrival at that position and the matching hourly forecast for wind, rain, and snow. The same checkpoint can be opened directly on the map. Cargo weight is part of the risk calculation. Certain winds become more dangerous for heavier loads. A route with No Travel conditions or incomplete weather coverage will not be recommended.
+Weather Outlook answers a different question. I choose one route and move through the next forty-eight forecast hours. Each column shows the share of checkpoints in each risk category. Below the chart I can see the highest wind, rain, and snowfall at that hour, then inspect individual checkpoint readings. The planner’s recommendation still uses each checkpoint’s truck arrival time.
 
-## Explore the weather over time
+## Test the risk rules
 
-The map offers a separate corridor timeline. I can scrub from the current forecast hour through forty-eight hours ahead. The heatmap redraws the weather for the hour I am looking at. The checkpoint table still shows the forecast at that truck's estimated arrival. This distinction makes it possible to inspect how conditions may develop without losing the weather values used to score the route.
+The Risk Guide shows the weather bands and the cargo exceptions. I can load the heavy cargo scenario to test forty-six mile-an-hour wind. The same weather is Severe without cargo. Above thirty thousand pounds, Django classifies it as No Travel. The calculator runs the same backend rules as the route planner, so I can demonstrate where the recommendation comes from.
 
-## Save and review a trip
+## Save a forecast snapshot
 
-I save this example and open the Trip Archive. The record is stored by Django. I can search by city, filter for examples or live forecasts, and reopen a saved plan to review the exact forecast snapshot. The archive belongs to the current browser session, so another browser cannot open these records. Live trip plans are saved automatically after successful planning.
+I can save the simulated plan or submit a live one, which saves automatically. In Trip Archive I can search by city, filter by forecast type, and reopen the original snapshot. The archive is scoped to this browser session. If I open a saved trip’s Weather Outlook, it uses that trip’s data and forecast timestamp.
 
-## Try live data
+## Request a live route
 
-When I select Find routes, Django asks Valhalla for truck routes and batches the forecast requests to Open Meteo. The map displays the resulting road shapes and the risks at the sampled locations. A provider may return fewer than three distinct corridors for some trips. If any expected forecast is unavailable, Weatherline shows the missing coverage and excludes that option from the recommendation.
+Find routes calls Django. It geocodes the locations, requests truck routes from Valhalla, and batches checkpoint forecasts from Open-Meteo. Once the live results arrive, I can compare them or open their Weather Outlook. Some trips have fewer than three distinct corridors. If forecast coverage is incomplete, the affected options are excluded from the recommendation.
 
 ## Close the walkthrough
 
-React renders the planner and archive interface. Django owns route scoring, provider calls, and persistence. SQLite supports local use, and the deployment can use PostgreSQL. The project includes a Docker build and automated tests for risk thresholds, arrival-time sampling, and archive privacy. The completed workflow is to plan a trip, inspect the weather, compare routes, and reopen the evidence behind that decision.
+React drives the interface. Django scores the routes, exposes the weather and risk APIs, and saves snapshots through its ORM. SQLite supports local setup and PostgreSQL is supported for deployment. Automated tests cover weather thresholds, sampling, and archive privacy. The complete workflow goes from planning a trip, through explaining its recommendation, to tracking and reviewing the weather behind it.

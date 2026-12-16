@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Archive, ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, CircleAlert, CloudSun, Route, Search, ShieldCheck, Trash2 } from 'lucide-react';
+import { Archive, ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, CircleAlert, CloudSun, MapPin, Route, Search, ShieldCheck, Trash2, Waves } from 'lucide-react';
 import { api, duration, formatDate, miles, risks } from './model.js';
 
 export function Risk({ value }) {
@@ -28,11 +28,21 @@ export function Overview() {
   const latest = archive?.trips[0];
   return <>
     <section className="welcome">
-      <img src="/images/field-route.webp" alt="" fetchPriority="high" />
       <div className="welcome-content">
-        <h1>Plan for the<br />weather ahead.</h1>
-        <p>Compare truck routes by the weather you’ll meet along the road and the time it takes to get there.</p>
-        <a className="action welcome-action" href="/planner/">Open route planner <ArrowRight size={18} /></a>
+        <h1>Weather tracking<br />for the road ahead.</h1>
+        <p>Track wind, rain, and snowfall along a truck route. Compare what you’ll encounter at each checkpoint before choosing where to drive.</p>
+        <div className="welcome-actions">
+          <a className="action" href="/planner/">Plan a truck route <ArrowRight size={17} /></a>
+          <a className="quiet-link" href="/risk-guide/">How risk is scored <ArrowUpRight size={15} /></a>
+        </div>
+      </div>
+      <div className="welcome-preview">
+        <img src="/images/field-route.webp" alt="A truck on a mountain road beneath a weather front" fetchPriority="high" />
+        <div className="welcome-preview-details">
+          <span className="section-icon"><Waves size={20} /></span>
+          <div><h2>48-hour weather outlook</h2><p><MapPin size={13} /> Colorado example corridor</p></div>
+          <a className="icon-button" href="/outlook/" aria-label="Explore the weather outlook"><ArrowUpRight size={20} /></a>
+        </div>
       </div>
     </section>
     <div className="home-grid">

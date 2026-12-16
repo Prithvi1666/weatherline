@@ -7,9 +7,13 @@ Weatherline is a full-stack route planner that helps truck drivers compare time 
 ![Weatherline overview with a mountain road and the entry to route planning](docs/overview.webp)
 
 <details>
-<summary>See the route planner and trip archive</summary>
+<summary>See the planner, weather outlook, risk guide, and trip archive</summary>
 
 ![The route planner with trip inputs, a weather map, and route comparison](docs/planner.webp)
+
+![The weather outlook with hourly risk bars and checkpoint measurements](docs/outlook.webp)
+
+![The risk guide with weather thresholds and an evaluated cargo scenario](docs/risk-guide.webp)
 
 ![The trip archive with city search and a saved plan](docs/archive.webp)
 
@@ -19,7 +23,9 @@ Weatherline is a full-stack route planner that helps truck drivers compare time 
 | --- | --- |
 | `/` Overview | Start planning or resume the latest saved trip. |
 | `/planner/` Route planner | Plan, inspect, compare, and save a trip. |
+| `/outlook/` Weather outlook | Explore 48 hours of wind, rain, snow, and checkpoint risk on a selected route. |
 | `/trips/` Trip archive | Search and filter saved trips, reopen a snapshot, or remove a record. |
+| `/risk-guide/` Risk guide | Read the thresholds and test the effect of changing cargo and weather inputs. |
 
 | Component | Technology |
 | --- | --- |
@@ -56,6 +62,7 @@ Enter a city and region, postal code, or latitude and longitude for each endpoin
 - Valhalla uses **truck** costing and requests two alternatives alongside the primary path. If needed, the app asks Valhalla to try other nearby corridors and caps detours at 1.7 times the primary distance. The UI reports the actual count when the provider can only find one or two distinct options. Routing uses Valhalla's default truck dimensions and gross weight; the entered cargo weight is used for the assignment's weather rules.
 - The backend samples the actual road polyline at 10, 25, or 50 miles, including both endpoints. It interpolates elapsed time from Valhalla maneuver times and uses each checkpoint's UTC forecast hour. Forecast requests batch all locations across routes.
 - The route map shows risk at each checkpoint's ETA. The heatmap uses the same sampling points but evaluates them at a single selected hour from the current forecast hour through +48 hours. It visualizes the sampled corridor and its nearby area.
+- Weather Outlook shows that same 48-hour snapshot for a selected route. Its columns represent the distribution of risk across the route checkpoints. The readings below use the selected forecast hour. Older archived plans still show risk where they predate saved hourly readings.
 - Each interval is assigned the higher risk of its endpoints. If an endpoint has missing data, the interval is marked Unknown unless a No Travel reading is already confirmed. Average risk weights each severity (0–4) by distance.
 - Eligible routes are ranked by fewest Severe miles, then fewest High miles, then lowest average risk, then shortest drive time. Any No Travel or Unknown mileage makes a route ineligible.
 
@@ -76,6 +83,7 @@ Planning supports departures up to seven days ahead, trip arrivals within the pr
 | `/api/health/` | GET | Service health and CSRF cookie |
 | `/api/demo/?interval=25&load=36000` | GET | Synthetic example using the scoring pipeline |
 | `/api/plan/` | POST | Live route planning and forecasts |
+| `/api/risk/` | GET, POST | Read risk thresholds or score a weather and cargo scenario |
 | `/api/trips/` | GET | Search and paginate the current browser's saved trips |
 | `/api/trips/` | POST | Save a simulated snapshot using its signed demo token |
 | `/api/trips/<id>/` | GET, DELETE | Reopen or remove a saved snapshot from the current browser's archive |

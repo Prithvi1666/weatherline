@@ -1,12 +1,14 @@
 # Design
 
 ## Direction
-Weatherline feels like a dispatch desk. Warm paper, pine-colored navigation, and clear type make the day-to-day screens readable. A full-width photograph of a freight corridor establishes the setting on Overview. BoardUI informs the functional navigation, table hierarchy, and grouped controls.
+Weatherline uses a predominantly white canvas, light green for forecast context and grouped information, and stronger green for navigation state and primary actions. The target balance is approximately 70% white, 20% light green, and 10% stronger accents. A cropped photograph of a freight corridor sets the scene without darkening the workspace. BoardUI informs the navigation, table hierarchy, and grouped controls.
 
 ## Surfaces
 - Overview opens the live or example planning flow and shows the latest saved plan when available.
 - Planner puts the forecast map next to trip inputs, followed by comparable risk exposure and checkpoint details.
+- Weather outlook shows how the risk mix changes by hour on a selected route, with wind, rain, snow, and forecast coverage at the selected time.
 - Trip archive favors a searchable table, scoped history, and direct links to the original forecast snapshot.
+- Risk guide explains the thresholds and lets the user test weather and cargo against the same rules used by the planner.
 
 ## System
 Use Figtree for data and Manrope for headings. Reserve green for actions and recommendations, amber for forecast attention, and semantic risk colors for actual measurements. Use full neutral borders and a small shared radius. Favor space and typography over nested cards, shadows, labels, or decorative badges. Keep interaction states visible at narrow widths and by keyboard.
