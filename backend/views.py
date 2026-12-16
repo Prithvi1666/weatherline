@@ -16,9 +16,9 @@ from .demo import example
 from .models import Trip
 from .planning import make_plan, sample_routes
 from .providers import ProviderError, forecast, geocode, truck_routes
+from .regions import INTERVALS, interval_miles, validate_region
 from .risk import LEVELS, LOAD_LIMITS, RAIN_LIMITS, SNOW_LIMITS, WIND_LIMITS, classify
 
-INTERVALS = (10, 25, 50)
 DEMO_SALT = "weatherline.demo"
 
 
@@ -41,20 +41,27 @@ def health(request):
 @ensure_csrf_cookie
 def demo(request):
     try:
-        interval = int(request.GET.get("interval", 25))
-        load = float(request.GET.get("load", 36000))
-        validate_options(interval, load)
+        region = validate_region(request.GET.get("region", "us"))
+        interval = int(request.GET.get("interval", INTERVALS[region][1]))
+        load = float(request.GET.get("load", 35273.96 if region == "in" else 36000))
+        validate_options(interval, load, region)
     except ValueError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
     now = datetime.now(timezone.utc)
-    snapshot = example(now, interval, load)
-    snapshot["demoToken"] = signing.dumps((now.isoformat(), interval, load), salt=DEMO_SALT)
+    if request.GET.get("weather") == "live":
+        snapshot = example(now, interval, load, region, live_forecast=forecast)
+        if all(all(risk == "Unknown" for risk in point["risks"]) for point in snapshot["corridor"]):
+            return JsonResponse({"error": "Live weather is unavailable for this example corridor right now."}, status=502)
+        return JsonResponse({**snapshot, "weatherSource": "live"})
+    snapshot = example(now, interval, load, region)
+    snapshot["demoToken"] = signing.dumps((now.isoformat(), interval, load, region), salt=DEMO_SALT)
     return JsonResponse(snapshot)
 
 
-def validate_options(interval, load):
-    if type(interval) is not int or interval not in INTERVALS:
-        raise ValueError("Choose a checkpoint interval of 10, 25, or 50 miles.")
+def validate_options(interval, load, region):
+    if type(interval) is not int or interval not in INTERVALS[region]:
+        raise ValueError("Choose 15, 40, or 80 km checkpoint spacing." if region == "in"
+                         else "Choose a checkpoint interval of 10, 25, or 50 miles.")
     if type(load) not in (int, float) or not 0 <= load <= 200_000 or not isfinite(load):
         raise ValueError("Enter a load weight between 0 and 200,000 lb.")
 
@@ -102,8 +109,7 @@ def risk_guide(request):
     })
 
 
-def parse_trip(request, now):
-    data = read_json(request)
+def parse_trip(data, now, region):
     places = [data.get("origin"), data.get("destination")]
     if any(not isinstance(place, str) or not 2 <= len(place.strip()) <= 120 for place in places):
         raise ValueError("Enter both an origin and a destination.")
@@ -111,7 +117,7 @@ def parse_trip(request, now):
     if origin.casefold() == destination.casefold():
         raise ValueError("Origin and destination must differ.")
     load, interval = data.get("load"), data.get("interval")
-    validate_options(interval, load)
+    validate_options(interval, load, region)
     try:
         departure = datetime.fromisoformat(data["departure"])
         if departure.tzinfo is None:
@@ -149,15 +155,26 @@ def trips(request):
             token = data.get("demoToken")
             if not isinstance(token, str):
                 raise ValueError("Load the example again before saving it.")
-            built, interval, load = signing.loads(token, salt=DEMO_SALT, max_age=86400)
+            token_data = signing.loads(token, salt=DEMO_SALT, max_age=86400)
+            built, interval, load, region = token_data if len(token_data) == 4 else (*token_data, "us")
         except signing.BadSignature:
             return JsonResponse({"error": "Load the example again before saving it."}, status=400)
         except ValueError as exc:
             return JsonResponse({"error": str(exc)}, status=400)
-        snapshot = example(datetime.fromisoformat(built), interval, load)
+        snapshot = example(datetime.fromisoformat(built), interval, load, region)
         return JsonResponse(save_trip(request, snapshot).detail(), status=201)
 
     records = owned_trips(request)
+    region = request.GET.get("region")
+    if region is not None:
+        try:
+            validate_region(region)
+        except ValueError as exc:
+            return JsonResponse({"error": str(exc)}, status=400)
+        matching = Q(snapshot__region=region)
+        if region == "us":
+            matching |= Q(snapshot__region__isnull=True)
+        records = records.filter(matching)
     total = records.count()
     query = request.GET.get("q", "").strip()[:120]
     mode = request.GET.get("mode")
@@ -191,21 +208,24 @@ def trip_detail(request, trip_id):
 def plan(request):
     now = datetime.now(timezone.utc)
     try:
-        origin, destination, departure, load, interval = parse_trip(request, now)
-        origin, destination = geocode(origin), geocode(destination)
+        data = read_json(request)
+        region = validate_region(data.get("region", "us"))
+        origin, destination, departure, load, interval = parse_trip(data, now, region)
+        country_code = data["region"].upper() if "region" in data else None
+        origin, destination = geocode(origin, country_code), geocode(destination, country_code)
         if (origin["lat"], origin["lon"]) == (destination["lat"], destination["lon"]):
             raise ValueError("Both locations resolve to the same point.")
-        routes = truck_routes(origin, destination)
+        routes = truck_routes(origin, destination, region)
         latest = departure + timedelta(seconds=max(route.duration for route in routes))
         days = max(3, (latest.date() - now.date()).days + 1)
         if days > 16:
             raise ValueError("The trip extends beyond the available forecast window.")
-        if sum(route.distance / interval + 2 for route in routes) > 460:
+        if sum(route.distance / interval_miles(interval, region) + 2 for route in routes) > 460:
             raise ValueError("This trip has too many checkpoints. Choose a wider interval or plan a shorter leg.")
-        samples = sample_routes(routes, interval)
+        samples = sample_routes(routes, interval, region)
         points = list(dict.fromkeys((lat, lon) for stops in samples for _, lat, lon, _ in stops))
         weather = forecast(points, days)
-        snapshot = make_plan(origin, destination, departure, load, interval, routes, samples, weather, now)
+        snapshot = make_plan(origin, destination, departure, load, interval, routes, samples, weather, now, region=region)
         return JsonResponse(save_trip(request, snapshot).detail())
     except ValueError as exc:
         return JsonResponse({"error": str(exc)}, status=400)

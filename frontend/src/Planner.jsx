@@ -5,12 +5,13 @@ import {
 } from 'lucide-react';
 import { Mode, Notice, Risk } from './Dispatch.jsx';
 import { RouteMap } from './RouteMap.jsx';
-import { api, duration, formatDate, localDeparture, miles, outlookLink, risks, routeColors } from './model.js';
+import { api, canonicalValue, departureInput, departureISO, duration, formatDate, measure,
+  outlookLink, regionalValue, regions, risks, routeColors, tripLink, withUnits } from './model.js';
 
-const initialForm = () => ({
-  origin: 'Denver, CO', destination: 'Grand Junction, CO', departure: localDeparture(),
-  load: '36000', interval: 25,
-});
+function initialForm(region) {
+  const { origin, destination, load, interval } = regions[region];
+  return { origin, destination, load: String(load), interval, departure: departureInput(Date.now() + 1_800_000, region) };
+}
 
 function Input({ icon: Icon, label, suffix, ...props }) {
   return <label className="field">
@@ -21,8 +22,9 @@ function Input({ icon: Icon, label, suffix, ...props }) {
   </label>;
 }
 
-function Planner({ form, setForm, onPlan, busy }) {
+function Planner({ form, setForm, onPlan, busy, region }) {
   const update = (key) => (event) => setForm((previous) => ({ ...previous, [key]: event.target.value }));
+  const { units, intervals } = regions[region];
   return <form className="panel planner" onSubmit={onPlan}>
     <div className="panel-title"><span className="section-icon"><Navigation size={18} /></span>
       <div><h2>Trip details</h2><p>Locations, departure, and cargo</p></div>
@@ -33,15 +35,15 @@ function Planner({ form, setForm, onPlan, busy }) {
         onClick={() => setForm((old) => ({ ...old, origin: old.destination, destination: old.origin }))}><ArrowDownUp size={14} /></button>
       <Input icon={Flag} label="Destination" placeholder="City, state or coordinates" maxLength={120} value={form.destination} onChange={update('destination')} />
     </div>
-    <Input icon={CalendarDays} label="Departure (local time)" type="datetime-local" value={form.departure} onChange={update('departure')} />
-    <Input icon={Weight} label="Load weight" type="number" min="0" max="200000" step="any" suffix="lb" value={form.load} onChange={update('load')} />
+    <Input icon={CalendarDays} label={region === 'in' ? 'Departure (IST)' : 'Departure (local time)'} type="datetime-local" value={form.departure} onChange={update('departure')} />
+    <Input icon={Weight} label="Load weight" type="number" min="0" max={regionalValue(200000, 'load', region)} step="any" suffix={units.load} value={form.load} onChange={update('load')} />
     <fieldset className="intervals">
       <legend>Weather checkpoint spacing</legend>
       <div className="segmented">
-        {[10, 25, 50].map((interval) => <label key={interval}>
+        {intervals.map((interval) => <label key={interval}>
           <input type="radio" name="spacing" checked={form.interval === interval}
             onChange={() => setForm((old) => ({ ...old, interval }))} />
-          <span>{interval} mi</span>
+          <span>{interval} {units.distance}</span>
         </label>)}
       </div>
     </fieldset>
@@ -52,21 +54,21 @@ function Planner({ form, setForm, onPlan, busy }) {
   </form>;
 }
 
-function ForecastMap({ plan, selected, onSelect }) {
+function ForecastMap({ plan, selected, onSelect, region }) {
   const [heat, setHeat] = useState(true);
   const [hour, setHour] = useState(0);
-  const time = plan && formatDate(plan.forecastStart + hour * 3_600_000);
+  const time = plan && formatDate(plan.forecastStart + hour * 3_600_000, region);
   const coverage = plan?.corridor.some(({ risks: hourly }) => hourly[hour] !== 'Unknown');
   return <section className="panel forecast-panel" aria-label="Route map and corridor forecast">
     <div className="map-heading">
       <div className="panel-title"><span className="section-icon"><Layers3 size={18} /></span>
-        <div><h2>Weather corridor</h2><p>{plan ? `${plan.routes.length} ${plan.routes.length === 1 ? 'route' : 'routes'} · ${plan.interval} mi checkpoint spacing` : 'Routes and ETA weather'}</p></div>
+        <div><h2>Weather corridor</h2><p>{regions[region].label}{plan ? ` · ${plan.routes.length} ${plan.routes.length === 1 ? 'route' : 'routes'} · ${plan.interval} ${regions[region].units.distance} spacing` : ''}</p></div>
       </div>
       <label className="heat-switch"><input type="checkbox" checked={heat} onChange={(event) => setHeat(event.target.checked)} />
         <span className="switch-track" /> <span>Weather heatmap</span>
       </label>
     </div>
-    <RouteMap plan={plan} selected={selected} onSelect={onSelect} heat={heat} hour={hour} />
+    <RouteMap plan={plan} selected={selected} onSelect={onSelect} heat={heat} hour={hour} region={region} />
     <div className="forecast-tools">
       <div className="forecast-slider">
         <div className="slider-label">
@@ -88,8 +90,10 @@ function ForecastMap({ plan, selected, onSelect }) {
   </section>;
 }
 
-function Results({ plan, selected, onSelect }) {
+function Results({ plan, selected, onSelect, region }) {
   if (!plan) return null;
+  const { units } = regions[region];
+  const distanceText = (value) => withUnits(value, 'distance', region);
   const route = plan.routes.find((item) => item.id === selected);
   const fastest = plan.routes.reduce((best, option) => option.duration < best.duration ? option : best);
   const recommendedRoute = plan.routes.find((item) => item.id === plan.recommended);
@@ -104,7 +108,7 @@ function Results({ plan, selected, onSelect }) {
     {recommendedRoute && <div className="decision">
       <ShieldCheck size={23} strokeWidth={1.65} />
       <div><strong>{recommendedRoute.label} is the recommended route</strong>
-        <p>{miles(recommendedRoute.mileage.Severe)} mi Severe · {miles(recommendedRoute.mileage.High)} mi High
+        <p>{distanceText(recommendedRoute.mileage.Severe)} Severe · {distanceText(recommendedRoute.mileage.High)} High
           {recommendedRoute.id !== fastest.id && ` · ${duration(recommendedRoute.duration - fastest.duration)} longer than the fastest route`}</p>
       </div>
     </div>}
@@ -127,53 +131,52 @@ function Results({ plan, selected, onSelect }) {
             {recommended && <span className="recommended"><ShieldCheck size={14} /> Recommended</span>}
           </span>
           <span className="card-metrics">
-            <span><strong>{miles(item.distance)} mi</strong><small>Distance</small></span>
+            <span><strong>{distanceText(item.distance)}</strong><small>Distance</small></span>
             <span><strong>{duration(item.duration)}</strong><small>Drive time</small></span>
             <span><Risk value={item.peak} /><small>Peak risk</small></span>
           </span>
-          <span className="card-risk"><span>{miles(item.mileage.Severe)} mi severe</span><span>{miles(item.mileage.High)} mi high</span>
-            {item.mileage['No Travel'] > 0 && <span>{miles(item.mileage['No Travel'])} mi no travel</span>}
-            {item.mileage.Unknown > 0 && <span>{miles(item.mileage.Unknown)} mi unknown</span>}
+          <span className="card-risk"><span>{distanceText(item.mileage.Severe)} severe</span><span>{distanceText(item.mileage.High)} high</span>
+            {item.mileage['No Travel'] > 0 && <span>{distanceText(item.mileage['No Travel'])} no travel</span>}
+            {item.mileage.Unknown > 0 && <span>{distanceText(item.mileage.Unknown)} unknown</span>}
           </span>
           <span className="risk-bar" role="img" aria-label={Object.entries(item.mileage)
             .filter(([, distance]) => distance > 0)
-            .map(([risk, distance]) => `${miles(distance)} miles ${risk}`).join(', ')}>
+            .map(([risk, distance]) => `${distanceText(distance)} ${risk}`).join(', ')}>
             {Object.entries(item.mileage).map(([risk, distance]) => distance > 0 &&
               <span key={risk} style={{ flexGrow: distance, backgroundColor: risks[risk] }} />)}
           </span>
-          <span className="card-eta"><Clock3 size={14} /> Arrive {formatDate(item.arrival)}</span>
+          <span className="card-eta"><Clock3 size={14} /> Arrive {formatDate(item.arrival, region)}</span>
         </button>;
       })}
     </div>
     {route && <details className="panel checkpoint-panel" id="checkpoints">
-      <summary><span><MapPin size={17} /> Route {route.id} checkpoints</span><small>{route.checkpoints.length} checkpoints · every {plan.interval} mi</small></summary>
+      <summary><span><MapPin size={17} /> Route {route.id} checkpoints</span><small>{route.checkpoints.length} checkpoints · every {plan.interval} {units.distance}</small></summary>
       <div className="table-scroll">
-        <table><thead><tr><th scope="col">Mile</th><th scope="col">ETA</th><th scope="col">Wind (mph)</th>
-          <th scope="col">Rain (in/hr)</th><th scope="col">Snow (in/hr)</th><th scope="col">Risk</th></tr></thead>
+        <table><thead><tr><th scope="col">Distance ({units.distance})</th><th scope="col">ETA</th><th scope="col">Wind ({units.wind})</th>
+          <th scope="col">Rain ({units.rain})</th><th scope="col">Snow ({units.snow})</th><th scope="col">Risk</th></tr></thead>
           <tbody>{route.checkpoints.map((stop) => <tr key={stop.mile}>
-            <td>{miles(stop.mile)}</td><td>{formatDate(stop.eta)}</td><td>{stop.wind?.toFixed(1) ?? '—'}</td>
-            <td>{stop.rain?.toFixed(2) ?? '—'}</td><td>{stop.snow?.toFixed(2) ?? '—'}</td><td><Risk value={stop.risk} /></td>
+            <td>{measure(stop.mile, 'distance', region)}</td><td>{formatDate(stop.eta, region)}</td><td>{measure(stop.wind, 'wind', region)}</td>
+            <td>{measure(stop.rain, 'rain', region, 2)}</td><td>{measure(stop.snow, 'snow', region, 2)}</td><td><Risk value={stop.risk} /></td>
           </tr>)}</tbody></table>
       </div>
     </details>}
   </section>;
 }
 
-function tripForm(plan) {
-  const date = new Date(plan.departure);
-  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-  return { origin: plan.origin.name, destination: plan.destination.name, departure: local,
-    load: String(plan.load), interval: plan.interval };
+function tripForm(plan, region) {
+  return { origin: plan.origin.name, destination: plan.destination.name, departure: departureInput(plan.departure, region),
+    load: String(Number(regionalValue(plan.load, 'load', region).toFixed(2))), interval: plan.interval };
 }
 
-export default function PlannerPage() {
-  const [form, setForm] = useState(initialForm);
+export default function PlannerPage({ region }) {
+  const [form, setForm] = useState(() => initialForm(region));
   const [plan, setPlan] = useState(null);
   const [selected, setSelected] = useState(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [notification, setNotification] = useState('');
+  const planRegion = plan ? plan.region ?? 'us' : region;
   const selectRoute = useCallback((id) => setSelected(id), []);
 
   const showPlan = useCallback((next) => {
@@ -186,28 +189,29 @@ export default function PlannerPage() {
     setError('');
     setNotification('');
     try {
-      const next = await api(`/api/demo/?interval=${interval}&load=${load}`);
+      const query = new URLSearchParams({ region, interval, load: canonicalValue(load, 'load', region) });
+      const next = await api(`/api/demo/?${query}`);
       showPlan(next);
     } catch (failure) {
       setError(failure.message);
     } finally {
       setBusy(false);
     }
-  }, [showPlan]);
+  }, [region, showPlan]);
 
   useEffect(() => {
     const saved = new URLSearchParams(window.location.search).get('trip');
     if (!saved) {
-      loadDemo(25, 36000);
+      loadDemo(regions[region].interval, regions[region].load);
       return undefined;
     }
     let active = true;
     api(`/api/trips/${encodeURIComponent(saved)}/`)
-      .then((next) => { if (active) { showPlan(next); setForm(tripForm(next)); } })
+      .then((next) => { if (active) { showPlan(next); setForm(tripForm(next, next.region ?? 'us')); } })
       .catch((failure) => { if (active) setError(failure.message); })
       .finally(() => { if (active) setBusy(false); });
     return () => { active = false; };
-  }, [loadDemo, showPlan]);
+  }, [loadDemo, region, showPlan]);
 
   async function planTrip(event) {
     event.preventDefault();
@@ -216,10 +220,11 @@ export default function PlannerPage() {
     setNotification('');
     try {
       const next = await api('/api/plan/', {
-        ...form, load: Number(form.load), departure: new Date(form.departure).toISOString(),
+        ...form, region: planRegion, load: canonicalValue(form.load, 'load', planRegion),
+        departure: departureISO(form.departure, planRegion),
       });
       showPlan(next);
-      window.history.replaceState(null, '', `/planner/?trip=${next.id}`);
+      window.history.replaceState(null, '', tripLink(next.id, planRegion));
       setNotification('Live trip saved to your archive.');
     } catch (failure) {
       setError(failure.message);
@@ -229,9 +234,9 @@ export default function PlannerPage() {
   }
 
   function exampleTrip() {
-    const example = { ...initialForm(), interval: form.interval };
+    const example = { ...initialForm(region), interval: form.interval };
     setForm(example);
-    window.history.replaceState(null, '', '/planner/');
+    window.history.replaceState(null, '', `/planner/?region=${region}`);
     loadDemo(example.interval, example.load);
   }
 
@@ -241,7 +246,7 @@ export default function PlannerPage() {
     try {
       const next = await api('/api/trips/', { demoToken: plan.demoToken });
       setPlan(next);
-      window.history.replaceState(null, '', `/planner/?trip=${next.id}`);
+      window.history.replaceState(null, '', tripLink(next.id, next.region ?? region));
       setNotification('Example saved to your archive.');
     } catch (failure) {
       setError(failure.message);
@@ -266,15 +271,15 @@ export default function PlannerPage() {
     {error && <Notice>{error}</Notice>}
     {plan && <div className="trip-context">
       <Mode mode={plan.mode} />
-      <span>{plan.id ? `Saved ${formatDate(plan.createdAt)}` : 'Colorado test corridor'}</span>
-      {plan.id && <span>Depart {formatDate(plan.departure)}</span>}
+      <span>{plan.id ? `Saved ${formatDate(plan.createdAt, planRegion)}` : regions[planRegion].corridor}</span>
+      {plan.id && <span>Depart {formatDate(plan.departure, planRegion)}</span>}
       <a className="quiet-link context-link" href={outlookLink(plan, selected)}><Waves size={16} /> Open weather outlook</a>
     </div>}
     <div className="workspace" aria-busy={busy || saving}>
-      <Planner form={form} setForm={setForm} onPlan={planTrip} busy={busy || saving} />
-      <ForecastMap plan={plan} selected={selected} onSelect={selectRoute} />
+      <Planner form={form} setForm={setForm} onPlan={planTrip} busy={busy || saving} region={planRegion} />
+      <ForecastMap plan={plan} selected={selected} onSelect={selectRoute} region={planRegion} />
     </div>
-    <Results plan={plan} selected={selected} onSelect={selectRoute} />
+    <Results plan={plan} selected={selected} onSelect={selectRoute} region={planRegion} />
     <p className="sr-only" role="status">{notification}</p>
   </>;
 }

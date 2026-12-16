@@ -30,7 +30,8 @@ class Route:
         return round(a[0] + (b[0] - a[0]) * portion, 5), round(longitude, 5), second
 
     def checkpoints(self, interval):
-        return [*range(0, ceil(self.distance), interval), self.distance]
+        return [*(i * interval for i in range(ceil(self.distance / interval)) if i * interval < self.distance),
+                self.distance]
 
 
 def distance_between(a, b):

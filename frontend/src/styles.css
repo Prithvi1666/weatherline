@@ -408,3 +408,32 @@ th { color: #3a564d; background: #f4f8f5; }
   .outlook-scrubber { gap: 6px; }
   .corridor-context > div { width: 100%; }
 }
+
+.region-control { margin-top: 23px; padding-top: 13px; border-top: 1px solid var(--line); }
+.region-control > span { display: flex; align-items: center; gap: 6px; padding-inline: 6px; color: var(--muted); font-size: 11px; font-weight: 700; }
+.region-control [role="group"] { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; margin-top: 6px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: var(--mint-soft); }
+.region-control button { min-height: 34px; border: 0; border-radius: 5px; padding: 4px 7px; background: transparent; color: var(--muted); font-size: 12px; font-weight: 700; }
+.region-control button:hover { color: var(--deep-green); background: #e1f0e7; }
+.region-control button[aria-pressed="true"] { color: var(--deep-green); background: #fff; box-shadow: 0 1px 4px #173c311a; }
+
+@media (max-width: 880px) {
+  .rail { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; }
+  .rail nav { grid-column: 1 / -1; grid-row: 2; }
+  .region-control { grid-column: 2; grid-row: 1; display: flex; align-items: center; margin: 0; padding: 0; border: 0; }
+  .region-control [role="group"] { margin: 0; }
+  .region-control button { min-width: 39px; }
+}
+@media (max-width: 520px) {
+  .region-control > span { padding-inline: 4px; }
+  .region-control > span svg { display: none; }
+}
+@media (max-width: 360px) {
+  .region-control > span { display: none; }
+}
+
+.india-map { min-height: 450px; }
+.country-scale .endpoint, .country-scale .endpoint-label { visibility: hidden; }
+.country-fit { position: absolute; left: 11px; bottom: 24px; z-index: 900; min-height: 35px; box-shadow: 0 2px 8px #25473b20; }
+@media (max-width: 690px) {
+  .india-map { min-height: 340px; }
+}

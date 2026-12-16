@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from .regions import interval_miles
 from .risk import read_weather, recommend, summarize
 
 HOUR = 3600
@@ -9,11 +10,12 @@ def forecast_hour(timestamp):
     return int(timestamp // HOUR) * HOUR
 
 
-def sample_routes(routes, interval):
-    return [[(mile, *route.at(mile)) for mile in route.checkpoints(interval)] for route in routes]
+def sample_routes(routes, interval, region="us"):
+    step = interval_miles(interval, region)
+    return [[(mile, *route.at(mile)) for mile in route.checkpoints(step)] for route in routes]
 
 
-def make_plan(origin, destination, departure, load, interval, routes, samples, weather, now, demo=False):
+def make_plan(origin, destination, departure, load, interval, routes, samples, weather, now, demo=False, region="us"):
     base = forecast_hour(now.timestamp())
     results = []
     corridor = {}
@@ -44,6 +46,7 @@ def make_plan(origin, destination, departure, load, interval, routes, samples, w
         })
     return {
         "mode": "demo" if demo else "live",
+        "region": region,
         "origin": origin,
         "destination": destination,
         "departure": departure.isoformat(),

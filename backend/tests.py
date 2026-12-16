@@ -49,6 +49,34 @@ class RiskTests(SimpleTestCase):
 
 
 class PlannerTests(TestCase):
+    def test_india_demo_uses_metric_spacing_and_separate_archive(self):
+        response = self.client.get("/api/demo/", {"region": "in", "interval": 40})
+        self.assertEqual(response.status_code, 200)
+        demo = response.json()
+        self.assertEqual(demo["region"], "in")
+        self.assertEqual(demo["origin"]["name"], "Mumbai, Maharashtra")
+        self.assertEqual(demo["destination"]["name"], "Pune, Maharashtra")
+        self.assertEqual(len(demo["routes"]), 3)
+        self.assertAlmostEqual(demo["routes"][0]["checkpoints"][1]["mile"] * 1.609344, 40)
+        self.assertEqual(demo["routes"][0]["checkpoints"][0]["snow"], 0)
+        with patch("backend.views.forecast") as forecast:
+            forecast.side_effect = lambda points, days: {point: {} for point in points}
+            offline = self.client.get("/api/demo/", {"region": "in", "weather": "live"})
+            self.assertEqual(offline.status_code, 502)
+            current_hour = int(datetime.now(timezone.utc).timestamp() // 3600) * 3600
+            forecast.side_effect = lambda points, days: {point: {current_hour: (18, .25, 0)} for point in points}
+            live = self.client.get("/api/demo/", {"region": "in", "weather": "live"})
+            self.assertEqual(live.status_code, 200)
+            self.assertEqual(live.json()["mode"], "demo")
+            self.assertEqual(live.json()["weatherSource"], "live")
+            self.assertNotIn("demoToken", live.json())
+        saved = self.client.post("/api/trips/", {"demoToken": demo["demoToken"]}, content_type="application/json")
+        self.assertEqual(saved.status_code, 201)
+        self.assertEqual(saved.json()["region"], "in")
+        self.assertEqual(self.client.get("/api/trips/", {"region": "us"}).json()["total"], 0)
+        self.assertEqual(self.client.get("/api/trips/", {"region": "in"}).json()["total"], 1)
+        self.assertEqual(self.client.get("/api/demo/", {"region": "in", "interval": 25}).status_code, 400)
+
     def test_demo_all_spacing_options_and_hourly_data(self):
         for spacing in (10, 25, 50):
             response = self.client.get("/api/demo/", {"interval": spacing})

@@ -2,9 +2,15 @@
 
 Weatherline is a full-stack route planner that helps truck drivers compare time on the road with forecast risk. It scores wind, rain, and snow at estimated checkpoint arrival times, applies load-dependent wind thresholds, and visualizes the next 48 hours along each corridor.
 
-**Try the Colorado example.** Open the app, compare the three routes, and move the forecast slider. Open a checkpoint to see the weather at that truck's ETA. The example uses simulated weather. Select **Find routes** to request a live plan.
+**Switch the map region.** Select **India** or **US** in the navigation. India opens a country-wide map and a Mumbai–Pune example. Use **Fit routes on map** to inspect its three corridors and **Show India map** to return to the country view. The region stays selected as you move between pages.
+
+India uses kilometres, kilograms, metric weather readings, and Indian Standard Time, with checkpoint spacing of 15, 40, or 80 km. The US workspace keeps the Colorado example and 10, 25, or 50 mi spacing. Saved trips are filtered by region. The original assessment's risk thresholds apply in both regions.
+
+**Try the region’s example.** Compare the three routes and move the forecast slider. Open a checkpoint to see the simulated weather at that truck's ETA. In India, **Load live weather** on Weather Outlook fetches current forecasts for the example corridors. The example road shapes remain illustrative.
 
 ![Weatherline overview with a mountain road and the entry to route planning](docs/overview.webp)
+
+[See the India map with the Mumbai–Pune example](docs/india-map.webp).
 
 <details>
 <summary>See the planner, weather outlook, risk guide, and trip archive</summary>
@@ -81,7 +87,7 @@ Planning supports departures up to seven days ahead, trip arrivals within the pr
 | Endpoint | Method | Purpose |
 | --- | --- | --- |
 | `/api/health/` | GET | Service health and CSRF cookie |
-| `/api/demo/?interval=25&load=36000` | GET | Synthetic example using the scoring pipeline |
+| `/api/demo/?region=in&interval=40` | GET | Region-specific example. Add `weather=live` to use current forecast data along the example corridors. |
 | `/api/plan/` | POST | Live route planning and forecasts |
 | `/api/risk/` | GET, POST | Read risk thresholds or score a weather and cargo scenario |
 | `/api/trips/` | GET | Search and paginate the current browser's saved trips |
@@ -92,7 +98,7 @@ The POST takes a JSON object with `origin`, `destination`, `departure` (ISO 8601
 
 The street basemap uses OpenFreeMap vector tiles derived from OpenStreetMap. The local geographic fallback uses Natural Earth and U.S. Census boundaries through World Atlas and U.S. Atlas. [OpenFreeMap](https://openfreemap.org/) · [World Atlas](https://github.com/topojson/world-atlas) · [U.S. Atlas](https://github.com/topojson/us-atlas)
 
-Truck routing uses Simple Routing's Valhalla endpoint by default, which covers North America and Europe. Set `VALHALLA_API_KEY` for higher limits or `VALHALLA_URL` to point at another compatible route endpoint. Set `VALHALLA_CLIENT_ID` if the configured server requests an identifying client header. [Simple Routing Valhalla](https://www.simplerouting.io/hosted-valhalla/) · [FOSSGIS worldwide demo usage policy](https://valhalla.github.io/valhalla/start/introduction/)
+US truck routing uses Simple Routing’s Valhalla endpoint. Configure it with `VALHALLA_URL` and `VALHALLA_API_KEY`. India uses a separate worldwide Valhalla endpoint configured by `VALHALLA_INDIA_URL` and, if required, `VALHALLA_INDIA_API_KEY`. It defaults to the FOSSGIS demo. During local testing that endpoint presented an expired TLS certificate. The planner reports the outage without switching to unverified car routes. The India map, example trip, and live weather over the example remain available. Set `VALHALLA_CLIENT_ID` as appropriate for the chosen server. [Simple Routing Valhalla](https://www.simplerouting.io/hosted-valhalla/) · [FOSSGIS worldwide demo usage policy](https://valhalla.github.io/valhalla/start/introduction/)
 
 Open-Meteo provides forecast and GeoNames location search. Configure `FORECAST_URL` and `GEOCODING_URL` for alternate compatible endpoints. The public weather endpoint is intended for non-commercial usage. [Forecast API](https://open-meteo.com/en/docs) · [Geocoding API](https://open-meteo.com/en/docs/geocoding-api)
 

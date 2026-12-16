@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Archive, ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, CircleAlert, CloudSun, MapPin, Route, Search, ShieldCheck, Trash2, Waves } from 'lucide-react';
-import { api, duration, formatDate, miles, risks } from './model.js';
+import { api, duration, formatDate, regions, risks, tripLink, withUnits } from './model.js';
 
 export function Risk({ value }) {
   return <span className="risk-label" style={{ '--risk': risks[value] }}>
@@ -8,22 +8,24 @@ export function Risk({ value }) {
   </span>;
 }
 
-export function Mode({ mode }) {
-  return <span className={`mode ${mode}`}><span />{mode === 'demo' ? 'Simulated example' : 'Live forecast'}</span>;
+export function Mode({ mode, weatherSource }) {
+  const liveExample = mode === 'demo' && weatherSource === 'live';
+  return <span className={`mode ${liveExample ? 'live' : mode}`}><span />{liveExample ? 'Example routes · live weather' : mode === 'demo' ? 'Simulated example' : 'Live forecast'}</span>;
 }
 
 export function Notice({ children }) {
   return <div className="notice error" role="alert"><CircleAlert size={19} /><div>{children}</div></div>;
 }
 
-export function Overview() {
+export function Overview({ region }) {
   const [archive, setArchive] = useState(null);
+  const country = regions[region];
 
   useEffect(() => {
     let active = true;
-    api('/api/trips/').then((data) => { if (active) setArchive(data); }).catch(() => {});
+    api(`/api/trips/?region=${region}`).then((data) => { if (active) setArchive(data); }).catch(() => {});
     return () => { active = false; };
-  }, []);
+  }, [region]);
 
   const latest = archive?.trips[0];
   return <>
@@ -37,10 +39,10 @@ export function Overview() {
         </div>
       </div>
       <div className="welcome-preview">
-        <img src="/images/field-route.webp" alt="A truck on a mountain road beneath a weather front" fetchPriority="high" />
+        <img src={country.image} alt={country.imageAlt} fetchPriority="high" />
         <div className="welcome-preview-details">
           <span className="section-icon"><Waves size={20} /></span>
-          <div><h2>48-hour weather outlook</h2><p><MapPin size={13} /> Colorado example corridor</p></div>
+          <div><h2>48-hour weather outlook</h2><p><MapPin size={13} /> {country.corridor}</p></div>
           <a className="icon-button" href="/outlook/" aria-label="Explore the weather outlook"><ArrowUpRight size={20} /></a>
         </div>
       </div>
@@ -52,12 +54,12 @@ export function Overview() {
         </div>
         <div className="journey">
           <span className="journey-track" aria-hidden="true"><i /><i /></span>
-          <div><strong>{latest?.origin ?? 'Denver, CO'}</strong><small>Origin</small></div>
-          <div><strong>{latest?.destination ?? 'Grand Junction, CO'}</strong><small>Destination</small></div>
+          <div><strong>{latest?.origin ?? country.origin}</strong><small>Origin</small></div>
+          <div><strong>{latest?.destination ?? country.destination}</strong><small>Destination</small></div>
         </div>
         <div className="latest-footer">
-          {latest ? <><span>{latest.routeCount} routes · {formatDate(latest.departure)}</span>
-            <a className="quiet-link" href={`/planner/?trip=${latest.id}`}>Review trip <ArrowRight size={16} /></a></> :
+          {latest ? <><span>{latest.routeCount} routes · {formatDate(latest.departure, region)}</span>
+            <a className="quiet-link" href={tripLink(latest.id, region)}>Review trip <ArrowRight size={16} /></a></> :
             <><span>Three routes with simulated weather</span><a className="quiet-link" href="/planner/">Explore example <ArrowRight size={16} /></a></>}
         </div>
       </section>
@@ -71,7 +73,7 @@ export function Overview() {
   </>;
 }
 
-export function TripArchive() {
+export function TripArchive({ region }) {
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState('all');
@@ -84,12 +86,12 @@ export function TripArchive() {
 
   useEffect(() => {
     let active = true;
-    const params = new URLSearchParams({ q: query, mode, page: String(page) });
+    const params = new URLSearchParams({ q: query, mode, page: String(page), region });
     api(`/api/trips/?${params}`)
       .then((data) => { if (active) setState({ data, error: '' }); })
       .catch((error) => { if (active) setState({ data: null, error: error.message }); });
     return () => { active = false; };
-  }, [query, mode, page, refresh]);
+  }, [query, mode, page, refresh, region]);
 
   function load(next) {
     setState({ data: null, error: '' });
@@ -118,7 +120,7 @@ export function TripArchive() {
   const { data, error } = state;
   return <>
     <header className="page-heading">
-      <div><h1>Trip archive</h1><p>Reopen the routes and forecast saved when you planned each trip.</p></div>
+      <div><h1>Trip archive</h1><p>Reopen your saved routes and forecasts for {regions[region].label}.</p></div>
       <a className="action" href="/planner/">Plan a trip <ArrowRight size={17} /></a>
     </header>
     <section className="archive" aria-label="Saved trips">
@@ -153,11 +155,11 @@ export function TripArchive() {
               <thead><tr><th scope="col">Trip</th><th scope="col" className="date-column">Departure</th>
                 <th scope="col" className="recommendation-column">Recommendation</th><th scope="col">Forecast</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
               <tbody>{data.trips.map((trip) => <tr key={trip.id}>
-                <td><a className="trip-link" href={`/planner/?trip=${trip.id}`}>
+                <td><a className="trip-link" href={tripLink(trip.id, region)}>
                   <strong>{trip.origin}</strong><span><ArrowRight size={14} />{trip.destination}</span></a></td>
-                <td className="date-column">{formatDate(trip.departure)}</td>
+                <td className="date-column">{formatDate(trip.departure, region)}</td>
                 <td className="recommendation-column">{trip.recommendation ? <>
-                  <strong>{trip.recommendation.label}</strong><small>{miles(trip.recommendation.distance)} mi · {duration(trip.recommendation.duration)}</small>
+                  <strong>{trip.recommendation.label}</strong><small>{withUnits(trip.recommendation.distance, 'distance', region)} · {duration(trip.recommendation.duration)}</small>
                 </> : <span className="subtle">No recommendation</span>}</td>
                 <td><Mode mode={trip.mode} /></td>
                 <td><button className="icon-button" type="button" aria-label={`Remove trip from ${trip.origin} to ${trip.destination}`}

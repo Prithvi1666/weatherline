@@ -3,9 +3,12 @@ from math import exp, sin
 
 from .geometry import Route, cumulative_geometry
 from .planning import HOUR, forecast_hour, make_plan, sample_routes
+from .regions import KM_PER_MILE
 
 DENVER = (39.7392, -104.9903)
 JUNCTION = (39.0639, -108.5506)
+MUMBAI = (19.07598, 72.87766)
+PUNE = (18.52043, 73.85674)
 
 # Schematic road corridors paired with generated weather for the offline example.
 ROADS = (
@@ -39,28 +42,67 @@ ROADS = (
     ]),
 )
 
+INDIA_ROADS = (
+    ("Mumbai–Pune Expressway", 153 / KM_PER_MILE, 10320, [
+        (19.062, 72.910), (19.037, 72.930), (19.067, 72.993), (19.046, 73.035),
+        (19.018, 73.109), (18.978, 73.131), (18.935, 73.179), (18.864, 73.230),
+        (18.815, 73.308), (18.788, 73.332), (18.765, 73.399), (18.737, 73.434),
+        (18.723, 73.511), (18.712, 73.598), (18.689, 73.698), (18.626, 73.738), (18.566, 73.782),
+    ]),
+    ("Old Mumbai–Pune Highway", 165 / KM_PER_MILE, 12540, [
+        (19.089, 72.918), (19.153, 72.946), (19.186, 72.976), (19.208, 73.015),
+        (19.185, 73.053), (19.076, 73.104), (19.010, 73.120), (18.970, 73.138),
+        (18.931, 73.191), (18.866, 73.245), (18.815, 73.306), (18.770, 73.393),
+        (18.736, 73.472), (18.724, 73.567), (18.719, 73.675), (18.688, 73.729), (18.570, 73.829),
+    ]),
+    ("Via Malshej Ghat", 278 / KM_PER_MILE, 20100, [
+        (19.132, 72.944), (19.195, 73.000), (19.223, 73.078), (19.244, 73.131),
+        (19.258, 73.200), (19.267, 73.288), (19.285, 73.369), (19.291, 73.477),
+        (19.329, 73.567), (19.344, 73.676), (19.330, 73.754), (19.279, 73.825),
+        (19.247, 73.930), (19.151, 73.972), (19.019, 73.968), (18.859, 73.900),
+        (18.751, 73.868), (18.668, 73.843), (18.577, 73.865),
+    ]),
+)
 
-def example(now, interval=25, load=36000):
+
+def example(now, interval=25, load=36000, region="us", live_forecast=None):
+    india = region == "in"
+    start, finish = (MUMBAI, PUNE) if india else (DENVER, JUNCTION)
+    origin, destination = ("Mumbai, Maharashtra", "Pune, Maharashtra") if india else ("Denver, CO", "Grand Junction, CO")
     routes = []
-    for name, distance, duration, bends in ROADS:
-        points = [DENVER, *bends, JUNCTION]
+    for name, distance, duration, bends in INDIA_ROADS if india else ROADS:
+        points = [start, *bends, finish]
         progress = cumulative_geometry(points)
         routes.append(Route(name, points, [distance * m / progress[-1] for m in progress],
                             [duration * m / progress[-1] for m in progress]))
-    samples = sample_routes(routes, interval)
+    samples = sample_routes(routes, interval, region)
+    departure = now.replace(second=0, microsecond=0) + timedelta(minutes=30)
+    if live_forecast:
+        points = list(dict.fromkeys((lat, lon) for stops in samples for _, lat, lon, _ in stops))
+        weather = live_forecast(points, 3)
+    else:
+        weather = simulated_weather(samples, now, india)
+    return make_plan({"name": origin, "lat": start[0], "lon": start[1]},
+                     {"name": destination, "lat": finish[0], "lon": finish[1]},
+                     departure, load, interval, routes, samples, weather, now, demo=True, region=region)
+
+
+def simulated_weather(samples, now, india):
     base = forecast_hour(now.timestamp())
     weather = {}
     for stops in samples:
         for _, lat, lon, _ in stops:
             weather[lat, lon] = {}
             for hour in range(49):
-                center = -106.7 + .7 * sin(hour / 8)
-                storm = exp(-((lon - center) / .85) ** 2 - ((lat - 39.9) / .36) ** 2)
-                wind = 17 + 33 * storm + 2 * sin(hour / 3 + lon)
-                rain = .015 + .52 * storm
-                snow = .08 + 2.4 * storm
+                if india:
+                    center = 73.31 + .11 * sin(hour / 8)
+                    storm = exp(-((lon - center) / .19) ** 2 - ((lat - 18.84) / .16) ** 2)
+                    wind = 12 + 32 * storm + 2 * sin(hour / 3 + lon)
+                    rain, snow = .02 + .96 * storm, 0
+                else:
+                    center = -106.7 + .7 * sin(hour / 8)
+                    storm = exp(-((lon - center) / .85) ** 2 - ((lat - 39.9) / .36) ** 2)
+                    wind = 17 + 33 * storm + 2 * sin(hour / 3 + lon)
+                    rain, snow = .015 + .52 * storm, .08 + 2.4 * storm
                 weather[lat, lon][base + hour * HOUR] = (wind, rain, snow)
-    departure = now.replace(second=0, microsecond=0) + timedelta(minutes=30)
-    return make_plan({"name": "Denver, CO", "lat": DENVER[0], "lon": DENVER[1]},
-                     {"name": "Grand Junction, CO", "lat": JUNCTION[0], "lon": JUNCTION[1]},
-                     departure, load, interval, routes, samples, weather, now, demo=True)
+    return weather

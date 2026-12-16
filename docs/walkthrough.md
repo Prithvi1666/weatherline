@@ -33,3 +33,7 @@ Find routes calls Django. It geocodes the locations, requests truck routes from 
 ## Close the walkthrough
 
 React drives the interface. Django scores the routes, exposes the weather and risk APIs, and saves snapshots through its ORM. SQLite supports local setup and PostgreSQL is supported for deployment. Automated tests cover weather thresholds, sampling, and archive privacy. The complete workflow goes from planning a trip, through explaining its recommendation, to tracking and reviewing the weather behind it.
+
+### Optional India demo
+
+On the Planner, select **India** in the Map region control. The map frames the country and loads the Mumbai–Pune example. Select **Fit routes on map** to zoom in on the corridors. Open Weather Outlook and select **Load live weather** to see real wind and rainfall forecasts over those example routes. Use **US** to return to the Colorado workspace.

@@ -24,6 +24,7 @@ class Trip(models.Model):
             "origin": self.origin,
             "destination": self.destination,
             "mode": self.mode,
+            "region": self.snapshot.get("region", "us"),
             "departure": self.snapshot["departure"],
             "createdAt": self.created_at.isoformat(),
             "routeCount": len(self.snapshot["routes"]),

@@ -3,9 +3,9 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import 'leaflet.heat';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { Crosshair, Minus, Plus } from 'lucide-react';
+import { Crosshair, Globe2, Minus, Plus } from 'lucide-react';
 import { mountBasemap } from './basemap.js';
-import { duration, formatDate, miles, risks, routeColors } from './model.js';
+import { duration, formatDate, regions, risks, routeColors, withUnits } from './model.js';
 
 const intensity = { Low: .24, Moderate: .39, High: .56, Severe: .76, 'No Travel': 1 };
 
@@ -22,11 +22,11 @@ function popup(heading, lines) {
   return box;
 }
 
-function checkpointPopup(checkpoint, route) {
-  return popup(`Route ${route.id} · Mile ${miles(checkpoint.mile)}`, [
-    formatDate(checkpoint.eta), checkpoint.risk,
-    `Wind ${checkpoint.wind == null ? '—' : checkpoint.wind.toFixed(1) + ' mph'}`,
-    `Rain ${checkpoint.rain == null ? '—' : checkpoint.rain.toFixed(2) + ' in/hr'} · Snow ${checkpoint.snow == null ? '—' : checkpoint.snow.toFixed(2) + ' in/hr'}`,
+function checkpointPopup(checkpoint, route, region) {
+  return popup(`Route ${route.id} · ${withUnits(checkpoint.mile, 'distance', region)}`, [
+    formatDate(checkpoint.eta, region), checkpoint.risk,
+    `Wind ${withUnits(checkpoint.wind, 'wind', region)}`,
+    `Rain ${withUnits(checkpoint.rain, 'rain', region, 2)} · Snow ${withUnits(checkpoint.snow, 'snow', region, 2)}`,
   ]);
 }
 
@@ -47,7 +47,7 @@ function endpoint(map, place, type) {
   return marker;
 }
 
-export function RouteMap({ plan, selected, onSelect, heat, hour }) {
+export function RouteMap({ plan, selected, onSelect, heat, hour, region }) {
   const element = useRef(null);
   const map = useRef(null);
   const bounds = useRef(null);
@@ -55,29 +55,39 @@ export function RouteMap({ plan, selected, onSelect, heat, hour }) {
   const checkpoints = useRef([]);
   const heatmap = useRef(null);
   const [basemap, setBasemap] = useState('loading');
+  const [countryOverview, setCountryOverview] = useState(region === 'in');
+  const country = regions[region];
 
   function fit() {
-    if (bounds.current?.isValid()) map.current?.fitBounds(bounds.current, { padding: [43, 42], maxZoom: 12 });
+    if (bounds.current?.isValid()) map.current?.fitBounds(bounds.current, { padding: [43, 42], maxZoom: 12, animate: false });
+  }
+
+  function fitCountry() {
+    map.current?.fitBounds(country.bounds, { padding: [12, 12], animate: false });
   }
 
   useEffect(() => {
     const view = L.map(element.current, {
-      zoomControl: false, scrollWheelZoom: false, preferCanvas: true, zoomSnap: .5, minZoom: 2, maxZoom: 19,
-    })
-      .setView([39.55, -106.7], 7);
+      zoomControl: false, zoomAnimation: false, scrollWheelZoom: false, preferCanvas: true,
+      zoomSnap: .5, minZoom: 2, maxZoom: 19,
+    }).fitBounds(country.bounds, { padding: [12, 12], animate: false });
     view.createPane('forecast').style.zIndex = '350';
     view.getPane('forecast').style.pointerEvents = 'none';
     const stopBasemap = mountBasemap(view, setBasemap);
     const observer = new ResizeObserver(() => view.invalidateSize({ pan: false }));
     observer.observe(element.current);
     map.current = view;
+    const updateScale = () => setCountryOverview(region === 'in' && view.getZoom() < 6);
+    view.on('zoomend', updateScale);
+    updateScale();
     return () => {
       observer.disconnect();
+      view.off('zoomend', updateScale);
       stopBasemap();
       view.remove();
       map.current = null;
     };
-  }, []);
+  }, [country, region]);
 
   useEffect(() => {
     if (!plan) return;
@@ -88,25 +98,25 @@ export function RouteMap({ plan, selected, onSelect, heat, hour }) {
     lines.current = plan.routes.map((route) => L.polyline(route.geometry.map(plot), {
       color: routeColors[route.id - 1], weight: 5, opacity: .9, lineCap: 'round', lineJoin: 'round',
     }).addTo(layer).bindPopup(() => popup(`Route ${route.id} · ${route.label}`, [
-      `${miles(route.distance)} mi · ${duration(route.duration)} · ${route.peak} peak risk`,
-      `Arrive ${formatDate(route.arrival)}`,
+      `${withUnits(route.distance, 'distance', region)} · ${duration(route.duration)} · ${route.peak} peak risk`,
+      `Arrive ${formatDate(route.arrival, region)}`,
     ])).on('click', () => onSelect(route.id)));
     checkpoints.current = plan.routes.map((route) => L.layerGroup(route.checkpoints.map((checkpoint) => {
       const marker = L.circleMarker(plot(checkpoint.point), {
         radius: 4, color: '#f4fff9', weight: 1.6, fillColor: risks[checkpoint.risk], fillOpacity: 1,
       });
-      return marker.bindPopup(() => checkpointPopup(checkpoint, route)).on('click', () => onSelect(route.id));
+      return marker.bindPopup(() => checkpointPopup(checkpoint, route, region)).on('click', () => onSelect(route.id));
     })).addTo(layer));
     const [, destinationLon] = plot([plan.destination.lat, plan.destination.lon]);
     const ends = [endpoint(view, plan.origin, 'origin'),
       endpoint(view, { ...plan.destination, lon: destinationLon }, 'destination')];
-    fit();
+    if (region !== 'in' || plan.id || plan.mode === 'live') fit();
     return () => {
       layer.remove();
       ends.forEach((marker) => marker.remove());
       bounds.current = null;
     };
-  }, [plan, onSelect]);
+  }, [plan, onSelect, region]);
 
   useEffect(() => {
     lines.current.forEach((line, index) => line.setStyle({
@@ -122,7 +132,15 @@ export function RouteMap({ plan, selected, onSelect, heat, hour }) {
     const layer = L.heatLayer([], {
       pane: 'forecast', radius: 32, blur: 25, minOpacity: .13, maxZoom: 9, max: 1,
       gradient: { .2: '#31af98', .4: '#e7b24f', .57: '#fb8b48', .77: '#e65274', 1: '#ab57b7' },
-    }).addTo(map.current);
+    });
+    const removeHeat = layer.onRemove;
+    layer.onRemove = function (view) {
+      // Leaflet.heat may have queued a redraw against the old map when the region changes.
+      L.Util.cancelAnimFrame(this._frame);
+      this._frame = null;
+      removeHeat.call(this, view);
+    };
+    layer.addTo(map.current);
     heatmap.current = layer;
     return () => {
       layer.remove();
@@ -137,13 +155,15 @@ export function RouteMap({ plan, selected, onSelect, heat, hour }) {
     }));
   }, [plan, heat, hour]);
 
-  return <div className="map-frame">
-    <div className="map-canvas" ref={element} aria-label="Map showing truck routes and weather checkpoints" />
+  return <div className={`map-frame ${region === 'in' ? 'india-map' : ''} ${countryOverview ? 'country-scale' : ''}`}>
+    <div className="map-canvas" ref={element} aria-label={`${country.label} map showing truck routes and weather checkpoints`} />
     {basemap === 'fallback' && <span role="status" className="map-state">Street map unavailable · Route overlays active</span>}
+    {countryOverview && plan && <button type="button" className="secondary country-fit" onClick={fit}><Crosshair size={15} /> Fit trip routes</button>}
     <div className="map-controls">
       <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => map.current.zoomIn()}><Plus size={17} /></button>
       <button type="button" aria-label="Zoom out" title="Zoom out" onClick={() => map.current.zoomOut()}><Minus size={17} /></button>
       <button type="button" aria-label="Fit routes on map" title="Fit routes on map" onClick={fit}><Crosshair size={16} /></button>
+      <button type="button" aria-label={`Show ${country.label} map`} title={`Show ${country.label} map`} onClick={fitCountry}><Globe2 size={16} /></button>
     </div>
   </div>;
 }

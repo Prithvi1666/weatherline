@@ -14,10 +14,12 @@ from .geometry import distance_between, from_valhalla
 logger = logging.getLogger(__name__)
 
 ROUTER = os.getenv("VALHALLA_URL", "https://api.simplerouting.io/valhalla/route")
+INDIA_ROUTER = os.getenv("VALHALLA_INDIA_URL", "https://valhalla1.openstreetmap.de/route")
 GEOCODER = os.getenv("GEOCODING_URL", "https://geocoding-api.open-meteo.com/v1/search")
 FORECAST = os.getenv("FORECAST_URL", "https://api.open-meteo.com/v1/forecast")
 ROUTER_CLIENT = os.getenv("VALHALLA_CLIENT_ID", "weatherline-assessment")
 ROUTER_KEY = os.getenv("VALHALLA_API_KEY")
+INDIA_ROUTER_KEY = os.getenv("VALHALLA_INDIA_API_KEY")
 TIMEOUT = 12
 
 
@@ -25,17 +27,15 @@ class ProviderError(Exception):
     pass
 
 
-def request_json(url, params=None, body=None):
+def request_json(url, params=None, body=None, extra_headers=None):
     data = json.dumps(body).encode() if body is not None else None
     if params:
         url = f"{url}?{urlencode(params)}"
     headers = {"Accept": "application/json", "User-Agent": "Weatherline/1.0"}
     if data:
         headers["Content-Type"] = "application/json"
-    if url == ROUTER:
-        headers["X-Client-Id"] = ROUTER_CLIENT
-        if ROUTER_KEY:
-            headers["Authorization"] = f"Bearer {ROUTER_KEY}"
+    if extra_headers:
+        headers.update(extra_headers)
     try:
         with urlopen(Request(url, data=data, headers=headers), timeout=TIMEOUT) as response:
             return json.load(response)
@@ -44,7 +44,7 @@ def request_json(url, params=None, body=None):
 
 
 @lru_cache(maxsize=512)
-def geocode(query):
+def geocode(query, country_code=None):
     parts = query.split(",")
     if len(parts) == 2:
         try:
@@ -53,10 +53,15 @@ def geocode(query):
             pass
         else:
             if -90 <= lat <= 90 and -180 <= lon <= 180:
+                if country_code == "IN" and not (6.4 <= lat <= 37.2 and 68.1 <= lon <= 97.5):
+                    raise ValueError("Enter coordinates within the India map area, or switch regions.")
                 return {"name": query, "lat": lat, "lon": lon}
             raise ValueError("Coordinates must be valid latitude and longitude.")
     try:
-        data = request_json(GEOCODER, {"name": query, "count": 5, "language": "en", "format": "json"})
+        params = {"name": query, "count": 5, "language": "en", "format": "json"}
+        if country_code:
+            params["countryCode"] = country_code
+        data = request_json(GEOCODER, params)
     except ProviderError as exc:
         raise ProviderError("Location search is temporarily unavailable. You can also enter latitude, longitude.") from exc
     results = data.get("results") or []
@@ -89,8 +94,12 @@ def routing_options(locations, primary):
         yield {"alternates": 0, "locations": [locations[0], waypoint, locations[1]]}
 
 
-def route_directions(options):
-    data = request_json(ROUTER, body=options)
+def route_directions(options, region):
+    url, key = (INDIA_ROUTER, INDIA_ROUTER_KEY) if region == "in" else (ROUTER, ROUTER_KEY)
+    headers = {"X-Client-Id": ROUTER_CLIENT}
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    data = request_json(url, body=options, extra_headers=headers)
     return [from_valhalla(direction["trip"]) for direction in [data, *data.get("alternates", [])]]
 
 
@@ -112,15 +121,17 @@ def identify_corridors(routes):
     return identified
 
 
-def truck_routes(origin, destination):
+def truck_routes(origin, destination, region="us"):
     locations = [{key: place[key] for key in ("lat", "lon")} for place in (origin, destination)]
     base = {"locations": locations, "costing": "truck", "units": "miles", "alternates": 2}
     try:
-        directions = route_directions(base)
+        directions = route_directions(base, region)
     except (ProviderError, KeyError, TypeError, ValueError, IndexError) as exc:
         error = exc.__cause__ if isinstance(exc, ProviderError) else exc
         if isinstance(error, HTTPError) and error.code == 400:
             raise ValueError("No truck route was returned for those locations. Try endpoints near accessible roads.") from exc
+        if region == "in":
+            raise ProviderError("Live truck routing in India is unavailable right now. You can still load the Mumbai–Pune example.") from exc
         raise ProviderError("Truck routing is temporarily unavailable. Please try again.") from exc
 
     primary = directions[0]
@@ -140,7 +151,7 @@ def truck_routes(origin, destination):
         if len(routes) >= 3:
             break
         try:
-            add_candidates(route_directions(base | options))
+            add_candidates(route_directions(base | options, region))
         except (ProviderError, KeyError, TypeError, ValueError, IndexError) as exc:
             logger.info("Additional Valhalla route unavailable: %s", exc)
             if isinstance(exc.__cause__, HTTPError) and exc.__cause__.code == 429:
