@@ -1,17 +1,24 @@
 import json
 from datetime import datetime, timedelta, timezone
 from math import isfinite
+from uuid import uuid4
 
 from django.conf import settings
+from django.core import signing
+from django.core.paginator import Paginator
+from django.db.models import Q
 from django.http import FileResponse, HttpResponse, JsonResponse
+from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
 from .demo import example
+from .models import Trip
 from .planning import make_plan, sample_routes
 from .providers import ProviderError, forecast, geocode, truck_routes
 
 INTERVALS = (10, 25, 50)
+DEMO_SALT = "weatherline.demo"
 
 
 @require_GET
@@ -38,7 +45,10 @@ def demo(request):
         validate_options(interval, load)
     except ValueError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
-    return JsonResponse(example(datetime.now(timezone.utc), interval, load))
+    now = datetime.now(timezone.utc)
+    snapshot = example(now, interval, load)
+    snapshot["demoToken"] = signing.dumps((now.isoformat(), interval, load), salt=DEMO_SALT)
+    return JsonResponse(snapshot)
 
 
 def validate_options(interval, load):
@@ -48,7 +58,7 @@ def validate_options(interval, load):
         raise ValueError("Enter a load weight between 0 and 200,000 lb.")
 
 
-def parse_trip(request, now):
+def read_json(request):
     if request.content_type != "application/json":
         raise ValueError("Send the trip as JSON.")
     try:
@@ -57,6 +67,11 @@ def parse_trip(request, now):
         raise ValueError("Send a valid JSON trip.") from exc
     if not isinstance(data, dict):
         raise ValueError("Send a JSON object with trip details.")
+    return data
+
+
+def parse_trip(request, now):
+    data = read_json(request)
     places = [data.get("origin"), data.get("destination")]
     if any(not isinstance(place, str) or not 2 <= len(place.strip()) <= 120 for place in places):
         raise ValueError("Enter both an origin and a destination.")
@@ -77,7 +92,70 @@ def parse_trip(request, now):
     return origin, destination, departure, load, interval
 
 
+def save_trip(request, snapshot):
+    owner = request.session.get("trip_owner")
+    if owner is None:
+        owner = request.session["trip_owner"] = str(uuid4())
+    return Trip.objects.create(
+        owner=owner, origin=snapshot["origin"]["name"], destination=snapshot["destination"]["name"],
+        mode=snapshot["mode"], snapshot=snapshot,
+    )
+
+
+def owned_trips(request):
+    owner = request.session.get("trip_owner")
+    return Trip.objects.filter(owner=owner) if owner else Trip.objects.none()
+
+
+@never_cache
+@ensure_csrf_cookie
+@require_http_methods(["GET", "POST"])
+def trips(request):
+    if request.method == "POST":
+        try:
+            data = read_json(request)
+            token = data.get("demoToken")
+            if not isinstance(token, str):
+                raise ValueError("Load the example again before saving it.")
+            built, interval, load = signing.loads(token, salt=DEMO_SALT, max_age=86400)
+        except signing.BadSignature:
+            return JsonResponse({"error": "Load the example again before saving it."}, status=400)
+        except ValueError as exc:
+            return JsonResponse({"error": str(exc)}, status=400)
+        snapshot = example(datetime.fromisoformat(built), interval, load)
+        return JsonResponse(save_trip(request, snapshot).detail(), status=201)
+
+    records = owned_trips(request)
+    total = records.count()
+    query = request.GET.get("q", "").strip()[:120]
+    mode = request.GET.get("mode")
+    if query:
+        for term in query.split():
+            records = records.filter(Q(origin__icontains=term) | Q(destination__icontains=term))
+    if mode in ("demo", "live"):
+        records = records.filter(mode=mode)
+    page = Paginator(records, 10).get_page(request.GET.get("page", 1))
+    return JsonResponse({
+        "trips": [trip.summary() for trip in page.object_list],
+        "total": total, "matches": page.paginator.count,
+        "page": page.number, "pages": page.paginator.num_pages,
+    })
+
+
+@never_cache
+@require_http_methods(["GET", "DELETE"])
+def trip_detail(request, trip_id):
+    trip = owned_trips(request).filter(id=trip_id).first()
+    if trip is None:
+        return JsonResponse({"error": "This trip isn't in this browser's archive."}, status=404)
+    if request.method == "DELETE":
+        trip.delete()
+        return HttpResponse(status=204)
+    return JsonResponse(trip.detail())
+
+
 @require_POST
+@never_cache
 def plan(request):
     now = datetime.now(timezone.utc)
     try:
@@ -95,7 +173,8 @@ def plan(request):
         samples = sample_routes(routes, interval)
         points = list(dict.fromkeys((lat, lon) for stops in samples for _, lat, lon, _ in stops))
         weather = forecast(points, days)
-        return JsonResponse(make_plan(origin, destination, departure, load, interval, routes, samples, weather, now))
+        snapshot = make_plan(origin, destination, departure, load, interval, routes, samples, weather, now)
+        return JsonResponse(save_trip(request, snapshot).detail())
     except ValueError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
     except ProviderError as exc:

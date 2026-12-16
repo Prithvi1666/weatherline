@@ -13,7 +13,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY manage.py ./
 COPY backend/ ./backend/
 COPY --from=frontend /app/frontend/dist/ ./frontend/dist/
-RUN useradd --create-home app
+RUN useradd --create-home app && mkdir /app/data && chown app:app /app/data
 USER app
+ENV DATABASE_PATH=/app/data/weatherline.sqlite3
 EXPOSE 8000
-CMD ["sh", "-c", "exec gunicorn backend.wsgi:application --bind 0.0.0.0:${PORT:-8000} --workers 2 --threads 4 --timeout 120"]
+CMD ["sh", "-c", "python manage.py migrate --noinput && exec gunicorn backend.wsgi:application --bind 0.0.0.0:${PORT:-8000} --workers 2 --threads 4 --timeout 120"]

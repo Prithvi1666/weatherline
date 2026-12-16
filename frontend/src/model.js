@@ -23,13 +23,14 @@ export function localDeparture() {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60 * 1000).toISOString().slice(0, 16);
 }
 
-export async function api(path, body) {
+export async function api(path, body, method = body ? 'POST' : 'GET') {
   const csrf = document.cookie.split('; ').find((value) => value.startsWith('csrftoken='))?.split('=')[1];
-  const response = await fetch(path, body ? {
-    method: 'POST',
+  const response = await fetch(path, method !== 'GET' ? {
+    method,
     headers: { 'Content-Type': 'application/json', ...(csrf ? { 'X-CSRFToken': csrf } : {}) },
-    body: JSON.stringify(body),
+    body: body ? JSON.stringify(body) : undefined,
   } : undefined);
+  if (response.status === 204) return null;
   const result = await response.json().catch(() => null);
   if (!response.ok || !result) {
     throw new Error(result?.error || 'The planner could not connect. Try again in a moment.');

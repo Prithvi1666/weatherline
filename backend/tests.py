@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
-from django.test import Client, SimpleTestCase
+from django.test import Client, SimpleTestCase, TestCase
 
 from .demo import DENVER, JUNCTION
 from .geometry import Route
@@ -48,7 +48,7 @@ class RiskTests(SimpleTestCase):
         self.assertIsNone(recommend([blocked, unknown]))
 
 
-class PlannerTests(SimpleTestCase):
+class PlannerTests(TestCase):
     def test_demo_all_spacing_options_and_hourly_data(self):
         for spacing in (10, 25, 50):
             response = self.client.get("/api/demo/", {"interval": spacing})
@@ -83,3 +83,24 @@ class PlannerTests(SimpleTestCase):
         self.assertEqual(checkpoints[-1]["eta"], (departure + timedelta(hours=2)).isoformat())
         self.assertIsNone(data["recommended"])
         self.assertEqual(data["routes"][0]["mileage"]["Unknown"], 25.2)
+        self.assertEqual(client.get("/api/trips/").json()["trips"][0]["id"], data["id"])
+
+    def test_archive_is_private_to_session_and_supports_search_and_delete(self):
+        client = Client(enforce_csrf_checks=True)
+        demo = client.get("/api/demo/", {"interval": 50, "load": 40001})
+        token = demo.cookies["csrftoken"].value
+        headers = {"HTTP_X_CSRFTOKEN": token}
+        saved = client.post("/api/trips/", {"demoToken": demo.json()["demoToken"]}, content_type="application/json", **headers)
+        self.assertEqual(saved.status_code, 201)
+        data = saved.json()
+        self.assertEqual(data["forecastStart"], demo.json()["forecastStart"])
+        self.assertEqual(data["routes"], demo.json()["routes"])
+        address = f'/api/trips/{data["id"]}/'
+        self.assertEqual(client.get(address).json(), data)
+        self.assertEqual(client.get("/api/trips/", {"q": "Denver Junction", "mode": "demo"}).json()["matches"], 1)
+        self.assertEqual(client.get("/api/trips/", {"mode": "live"}).json()["matches"], 0)
+        self.assertEqual(self.client.get(address).status_code, 404)
+        self.assertEqual(self.client.get("/api/trips/").json()["total"], 0)
+        self.assertEqual(client.delete(address).status_code, 403)
+        self.assertEqual(client.delete(address, **headers).status_code, 204)
+        self.assertEqual(client.get(address).status_code, 404)

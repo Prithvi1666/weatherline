@@ -4,10 +4,28 @@ Weatherline is a full-stack route planner that helps truck drivers compare time 
 
 **Try the Colorado example.** Open the app, compare the three routes, and move the forecast slider. Open a checkpoint to see the weather at that truck's ETA. The example uses simulated weather. Select **Find routes** to request a live plan.
 
+![Weatherline overview with a mountain road and the entry to route planning](docs/overview.webp)
+
+<details>
+<summary>See the route planner and trip archive</summary>
+
+![The route planner with trip inputs, a weather map, and route comparison](docs/planner.webp)
+
+![The trip archive with city search and a saved plan](docs/archive.webp)
+
+</details>
+
+| Page | Workflow |
+| --- | --- |
+| `/` Overview | Start planning or resume the latest saved trip. |
+| `/planner/` Route planner | Plan, inspect, compare, and save a trip. |
+| `/trips/` Trip archive | Search and filter saved trips, reopen a snapshot, or remove a record. |
+
 | Component | Technology |
 | --- | --- |
 | Dashboard | React, Vite, Leaflet, MapLibre, OpenFreeMap |
 | Planning API | Django, Valhalla, Open-Meteo |
+| Persistence | Django ORM, SQLite locally, PostgreSQL supported |
 | Delivery | Docker, Render Blueprint, GitHub Actions |
 
 The map keeps routes, checkpoint popups, and the heatmap interactive if the street basemap is unavailable. A bundled geographic layer provides context without requesting online map tiles.
@@ -23,6 +41,7 @@ Push-Location frontend
 npm.cmd ci
 npm.cmd run build
 Pop-Location
+.\.venv\Scripts\python.exe manage.py migrate
 .\.venv\Scripts\python.exe manage.py runserver
 ```
 
@@ -57,6 +76,9 @@ Planning supports departures up to seven days ahead, trip arrivals within the pr
 | `/api/health/` | GET | Service health and CSRF cookie |
 | `/api/demo/?interval=25&load=36000` | GET | Synthetic example using the scoring pipeline |
 | `/api/plan/` | POST | Live route planning and forecasts |
+| `/api/trips/` | GET | Search and paginate the current browser's saved trips |
+| `/api/trips/` | POST | Save a simulated snapshot using its signed demo token |
+| `/api/trips/<id>/` | GET, DELETE | Reopen or remove a saved snapshot from the current browser's archive |
 
 The POST takes a JSON object with `origin`, `destination`, `departure` (ISO 8601 with offset), `load` (pounds), and `interval` (10, 25, or 50). Send the CSRF cookie value as `X-CSRFToken` for session-origin requests.
 
@@ -68,15 +90,10 @@ Open-Meteo provides forecast and GeoNames location search. Configure `FORECAST_U
 
 ## Deploy
 
-Push the repository to GitHub and connect it to a Render Blueprint. The included `render.yaml` creates a Docker web service, configures the health endpoint, and generates a Django secret. The Docker build bundles the React production assets with Django, so a single service hosts the UI and API. The app requires no database.
+Push the repository to GitHub and connect it to a Render Blueprint. The included `render.yaml` creates a Docker web service, configures the health endpoint, and generates a Django secret. The container applies migrations and serves the bundled React UI and Django API. It defaults to SQLite. On a host with an ephemeral filesystem, set `DATABASE_URL` to a persistent PostgreSQL database or mount persistent storage and adjust `DATABASE_PATH` so the archive survives restarts.
 
 For another Docker host, set `DJANGO_SECRET_KEY` and set `DJANGO_ALLOWED_HOSTS` to the deployment hostname. The container listens on `PORT` (default 8000).
 
-## Walkthrough outline
+## Walkthrough
 
-1. **0:00–0:45** Explain the trip inputs and open the example. Point out that its weather is simulated.
-2. **0:45–2:00** Compare the three routes, distance, time, peak risk, and arrival. Explain why the recommendation can differ from the fastest route.
-3. **2:00–3:15** Click a checkpoint and expand the checkpoint table. Compare the route ETA with the selected forecast hour.
-4. **3:15–4:15** Move the corridor forecast from now to +48 hours and toggle the heatmap.
-5. **4:15–5:30** Submit a live plan. Show the provider and coverage messages if any options or forecasts are missing.
-6. **5:30–6:30** Walk through the provider, scoring, and deployment files. Show a wind threshold and the load rule that changes its result.
+Use the [English narration script](docs/walkthrough.md) to demonstrate the complete workflow, including original forecast snapshots and a live plan.

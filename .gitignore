@@ -8,3 +8,5 @@ frontend/dist/
 staticfiles/
 *.log
 .DS_Store
+weatherline.sqlite3*
+output/
