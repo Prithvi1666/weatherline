@@ -1,0 +1,10 @@
+.deps/
+.venv/
+.env
+.env.*
+**/__pycache__/
+docs/
+frontend/dist/
+frontend/node_modules/
+output/
+weatherline.sqlite3*

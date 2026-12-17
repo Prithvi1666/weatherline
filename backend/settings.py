@@ -10,6 +10,9 @@ ALLOWED_HOSTS = [
 ]
 if render_host := os.getenv("RENDER_EXTERNAL_HOSTNAME"):
     ALLOWED_HOSTS.append(render_host)
+vercel_deployment = os.getenv("VERCEL_URL")
+vercel_production = os.getenv("VERCEL_PROJECT_PRODUCTION_URL")
+ALLOWED_HOSTS.extend(host for host in (vercel_deployment, vercel_production) if host)
 
 ROOT_URLCONF = "backend.urls"
 WSGI_APPLICATION = "backend.wsgi.application"
@@ -21,11 +24,20 @@ MIDDLEWARE = [
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
 ]
-SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https") if render_host else None
+if render_host or os.getenv("VERCEL") == "1":
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SECURE_CONTENT_TYPE_NOSNIFF = True
+CSRF_TRUSTED_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",")
+    if origin.strip()
+]
 CSRF_COOKIE_SECURE = not DEBUG
 SESSION_COOKIE_SECURE = not DEBUG
 SESSION_COOKIE_AGE = 60 * 60 * 24 * 90
+USE_BLOB_ARCHIVE = bool(os.getenv("BLOB_READ_WRITE_TOKEN")) and not os.getenv("DATABASE_URL")
+if USE_BLOB_ARCHIVE:
+    SESSION_ENGINE = "django.contrib.sessions.backends.signed_cookies"
 FRONTEND_DIST = BASE_DIR / "frontend" / "dist"
 WHITENOISE_ROOT = FRONTEND_DIST
 DATA_UPLOAD_MAX_MEMORY_SIZE = 8192

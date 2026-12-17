@@ -1,7 +1,10 @@
 import json
 from datetime import datetime, timedelta, timezone
+from functools import wraps
 from math import isfinite
 from uuid import uuid4
+
+from vercel.blob import BlobError
 
 from django.conf import settings
 from django.core import signing
@@ -13,6 +16,7 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
 from .demo import example
+from . import blob_archive
 from .models import Trip
 from .planning import make_plan, sample_routes
 from .providers import ProviderError, forecast, geocode, truck_routes
@@ -134,10 +138,16 @@ def save_trip(request, snapshot):
     owner = request.session.get("trip_owner")
     if owner is None:
         owner = request.session["trip_owner"] = str(uuid4())
-    return Trip.objects.create(
+    trip = Trip(
         owner=owner, origin=snapshot["origin"]["name"], destination=snapshot["destination"]["name"],
         mode=snapshot["mode"], snapshot=snapshot,
     )
+    if settings.USE_BLOB_ARCHIVE:
+        trip.created_at = datetime.now(timezone.utc)
+        blob_archive.save(trip)
+    else:
+        trip.save()
+    return trip
 
 
 def owned_trips(request):
@@ -145,9 +155,20 @@ def owned_trips(request):
     return Trip.objects.filter(owner=owner) if owner else Trip.objects.none()
 
 
+def handle_archive_error(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        try:
+            return view(*args, **kwargs)
+        except BlobError:
+            return JsonResponse({"error": "Trip storage is temporarily unavailable. Try again shortly."}, status=503)
+    return wrapped
+
+
 @never_cache
 @ensure_csrf_cookie
 @require_http_methods(["GET", "POST"])
+@handle_archive_error
 def trips(request):
     if request.method == "POST":
         try:
@@ -164,25 +185,18 @@ def trips(request):
         snapshot = example(datetime.fromisoformat(built), interval, load, region)
         return JsonResponse(save_trip(request, snapshot).detail(), status=201)
 
-    records = owned_trips(request)
     region = request.GET.get("region")
     if region is not None:
         try:
             validate_region(region)
         except ValueError as exc:
             return JsonResponse({"error": str(exc)}, status=400)
-        matching = Q(snapshot__region=region)
-        if region == "us":
-            matching |= Q(snapshot__region__isnull=True)
-        records = records.filter(matching)
-    total = records.count()
-    query = request.GET.get("q", "").strip()[:120]
+    terms = request.GET.get("q", "").strip()[:120].split()
     mode = request.GET.get("mode")
-    if query:
-        for term in query.split():
-            records = records.filter(Q(origin__icontains=term) | Q(destination__icontains=term))
-    if mode in ("demo", "live"):
-        records = records.filter(mode=mode)
+    if settings.USE_BLOB_ARCHIVE:
+        total, records = blob_archive.search(request.session.get("trip_owner"), region, terms, mode)
+    else:
+        total, records = search_database_trips(request, region, terms, mode)
     page = Paginator(records, 10).get_page(request.GET.get("page", 1))
     return JsonResponse({
         "trips": [trip.summary() for trip in page.object_list],
@@ -191,20 +205,42 @@ def trips(request):
     })
 
 
+def search_database_trips(request, region, terms, mode):
+    records = owned_trips(request)
+    if region is not None:
+        matching = Q(snapshot__region=region)
+        if region == "us":
+            matching |= Q(snapshot__region__isnull=True)
+        records = records.filter(matching)
+    total = records.count()
+    for term in terms:
+        records = records.filter(Q(origin__icontains=term) | Q(destination__icontains=term))
+    if mode in ("demo", "live"):
+        records = records.filter(mode=mode)
+    return total, records
+
+
 @never_cache
 @require_http_methods(["GET", "DELETE"])
+@handle_archive_error
 def trip_detail(request, trip_id):
-    trip = owned_trips(request).filter(id=trip_id).first()
+    remove = request.method == "DELETE"
+    if settings.USE_BLOB_ARCHIVE:
+        trip = blob_archive.detail(request.session.get("trip_owner"), trip_id, remove=remove)
+    else:
+        trip = owned_trips(request).filter(id=trip_id).first()
+        if trip is not None and remove:
+            trip.delete()
     if trip is None:
         return JsonResponse({"error": "This trip isn't in this browser's archive."}, status=404)
-    if request.method == "DELETE":
-        trip.delete()
+    if remove:
         return HttpResponse(status=204)
     return JsonResponse(trip.detail())
 
 
 @require_POST
 @never_cache
+@handle_archive_error
 def plan(request):
     now = datetime.now(timezone.utc)
     try:

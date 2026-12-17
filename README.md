@@ -108,6 +108,10 @@ Push the repository to GitHub and connect it to a Render Blueprint. The included
 
 For another Docker host, set `DJANGO_SECRET_KEY` and set `DJANGO_ALLOWED_HOSTS` to the deployment hostname. The container listens on `PORT` (default 8000).
 
+### Vercel
+
+Use the repository root for the Django project and `frontend` for the Vite project. The Vite project proxies `/api/` to the Django production URL configured in `frontend/vercel.json`. Update that URL when deploying a separate instance. On the Django project, set `DJANGO_DEBUG=0`, `DJANGO_SECRET_KEY`, and `DJANGO_CSRF_TRUSTED_ORIGINS` to the frontend origin. Connect a private Vercel Blob store to the Django project to persist trip snapshots. The deployment uses signed Django session cookies to keep each browser's archive separate when Blob storage is enabled. An explicitly configured `DATABASE_URL` takes precedence over Blob storage.
+
 ## Walkthrough
 
 Use the [English narration script](docs/walkthrough.md) to demonstrate the complete workflow, including original forecast snapshots and a live plan.

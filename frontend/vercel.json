@@ -1,0 +1,17 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    {
+      "source": "/api/:path*/",
+      "destination": "https://weatherline-api.vercel.app/api/:path*/"
+    },
+    {
+      "source": "/:page(planner|outlook|trips|risk-guide)",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/:page(planner|outlook|trips|risk-guide)/",
+      "destination": "/index.html"
+    }
+  ]
+}
